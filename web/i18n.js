@@ -340,6 +340,8 @@
     "新增": "Added",
     "调整": "Changed",
     "修复": "Fixed",
+    "支持管理后台中英文切换。": "Added English/Chinese language toggle for the admin UI.",
+    "支持 API 密钥按指定账号多选或订阅套餐范围限定作用域并独立轮询。": "Added API key scoping by selected accounts or subscription plans with independent rotation.",
     "增加用量统计、账号套餐和额度进度展示。": "Added usage statistics, account plans and quota progress display.",
     "支持版本检查和更新记录查看。": "Added version checking and release notes viewing.",
     "优化调用日志、模型选择和账号卡片样式。": "Improved call logs, model selection and account card styling.",
