@@ -1,0 +1,5 @@
+BEGIN IMMEDIATE;
+ALTER TABLE api_keys ADD COLUMN scope_type TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE api_keys ADD COLUMN scope_accounts TEXT;
+ALTER TABLE api_keys ADD COLUMN scope_plans TEXT;
+COMMIT;

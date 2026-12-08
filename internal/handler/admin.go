@@ -162,16 +162,55 @@ func AdminListKeys(c *gin.Context) {
 
 func AdminCreateKey(c *gin.Context) {
 	var body struct {
-		Name string `json:"name"`
-		Key  string `json:"key"`
+		Name          string   `json:"name"`
+		Key           string   `json:"key"`
+		ScopeType     string   `json:"scope_type"`
+		ScopeAccounts []string `json:"scope_accounts"`
+		ScopePlans    []string `json:"scope_plans"`
 	}
-	_ = c.ShouldBindJSON(&body)
-	k, err := repository.CreateAPIKey(strings.TrimSpace(body.Name), strings.TrimSpace(body.Key))
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	k, err := repository.CreateAPIKey(
+		strings.TrimSpace(body.Name),
+		strings.TrimSpace(body.Key),
+		body.ScopeType,
+		body.ScopeAccounts,
+		body.ScopePlans,
+	)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	slog.Info("[密钥] 新建 API 密钥", "name", k.Name)
+	slog.Info("[密钥] 新建 API 密钥", "name", k.Name, "scope_type", k.ScopeType)
+	c.JSON(http.StatusOK, gin.H{"key": k})
+}
+
+func AdminUpdateKey(c *gin.Context) {
+	var body struct {
+		ID            int64    `json:"id"`
+		Name          string   `json:"name"`
+		ScopeType     string   `json:"scope_type"`
+		ScopeAccounts []string `json:"scope_accounts"`
+		ScopePlans    []string `json:"scope_plans"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	k, err := repository.UpdateAPIKey(
+		body.ID,
+		strings.TrimSpace(body.Name),
+		body.ScopeType,
+		body.ScopeAccounts,
+		body.ScopePlans,
+	)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	slog.Info("[密钥] 更新 API 密钥", "id", k.ID, "name", k.Name, "scope_type", k.ScopeType)
 	c.JSON(http.StatusOK, gin.H{"key": k})
 }
 

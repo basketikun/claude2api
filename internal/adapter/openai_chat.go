@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"claude2api/internal/middleware"
 	"claude2api/internal/repository"
 	"claude2api/internal/service"
 
@@ -14,10 +15,11 @@ import (
 
 func ListModels(c *gin.Context) {
 	now := time.Now().Unix()
+	apiKey := middleware.CurrentAPIKey(c)
 	data := make([]gin.H, 0)
 	seen := map[string]bool{}
 	for _, account := range repository.LoadAccounts() {
-		if !service.AccountUsable(&account) {
+		if !service.AccountUsable(&account) || !apiKey.AllowsAccount(&account) {
 			continue
 		}
 		for _, model := range service.AccountModels(&account) {
@@ -148,6 +150,7 @@ func OpenAIChat(c *gin.Context) {
 		return
 	}
 	prompt.RawRequest = raw
+	prompt.APIKey = middleware.CurrentAPIKey(c)
 	prompt.MaxTokens, prompt.Temperature, prompt.TopP, prompt.Stop = req.MaxTokens, req.Temperature, req.TopP, parseStops(req.Stop)
 	if prompt.MaxTokens == 0 {
 		prompt.MaxTokens = req.MaxCompletion

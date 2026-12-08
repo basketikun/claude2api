@@ -10,7 +10,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const AuthCookieName = "claude2api_auth"
+const (
+	AuthCookieName = "claude2api_auth"
+	ContextAPIKey  = "api_key"
+)
+
+// CurrentAPIKey 返回当前请求关联的访问密钥；管理员密码访问时返回 nil。
+func CurrentAPIKey(c *gin.Context) *repository.APIKey {
+	if c == nil {
+		return nil
+	}
+	v, ok := c.Get(ContextAPIKey)
+	if !ok {
+		return nil
+	}
+	k, _ := v.(*repository.APIKey)
+	return k
+}
 
 // AdminAuth 保护管理 API。
 func AdminAuth() gin.HandlerFunc {
@@ -38,7 +54,10 @@ func AdminAuth() gin.HandlerFunc {
 func PoolAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		credential := RequestCredential(c.Request)
-		if PoolCredentialValid(credential) {
+		if apiKey, ok := PoolCredentialAPIKey(credential); ok {
+			if apiKey != nil {
+				c.Set(ContextAPIKey, apiKey)
+			}
 			if bearerToken(c.GetHeader("Authorization")) != "" {
 				SetAuthCookie(c, credential)
 			}
@@ -91,8 +110,19 @@ func AdminCredentialValid(credential string) bool {
 	return pw != "" && credential == pw
 }
 
+func PoolCredentialAPIKey(credential string) (*repository.APIKey, bool) {
+	if AdminCredentialValid(credential) {
+		return nil, true
+	}
+	if apiKey := repository.APIKeyByValue(credential); apiKey != nil {
+		return apiKey, true
+	}
+	return nil, false
+}
+
 func PoolCredentialValid(credential string) bool {
-	return AdminCredentialValid(credential) || repository.ValidateAPIKey(credential)
+	_, ok := PoolCredentialAPIKey(credential)
+	return ok
 }
 
 // APIKey 保护 2api。
@@ -107,7 +137,8 @@ func APIKey() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		if repository.ValidateAPIKey(token) {
+		if apiKey := repository.APIKeyByValue(token); apiKey != nil {
+			c.Set(ContextAPIKey, apiKey)
 			c.Next()
 			return
 		}

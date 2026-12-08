@@ -75,6 +75,7 @@ type Prompt struct {
 	Temperature *float64
 	TopP        *float64
 	Stop        []string
+	APIKey      *repository.APIKey
 }
 
 type CompletionResult struct {

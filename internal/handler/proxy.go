@@ -320,8 +320,11 @@ func ServeUCProxy(c *gin.Context) {
 // ServeReverseProxy 是反代入口。
 func ServeReverseProxy(w http.ResponseWriter, r *http.Request, onMain bool) {
 	credential := middleware.RequestCredential(r)
+	var apiKey *repository.APIKey
 	if onMain {
-		if !middleware.PoolCredentialValid(credential) {
+		var valid bool
+		apiKey, valid = middleware.PoolCredentialAPIKey(credential)
+		if !valid {
 			http.Redirect(w, r, "/", http.StatusFound)
 			return
 		}
@@ -329,7 +332,9 @@ func ServeReverseProxy(w http.ResponseWriter, r *http.Request, onMain bool) {
 	artifactEmail := ""
 	if !onMain {
 		if pathCredential, pathAccount, path, ok := artifactAuth(r.URL.Path); ok {
-			if !middleware.PoolCredentialValid(pathCredential) {
+			var valid bool
+			apiKey, valid = middleware.PoolCredentialAPIKey(pathCredential)
+			if !valid {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -338,9 +343,13 @@ func ServeReverseProxy(w http.ResponseWriter, r *http.Request, onMain bool) {
 			middleware.SetAuthResponseCookie(w, r, credential)
 			r.URL.Path = path
 			r.URL.RawPath = ""
-		} else if !middleware.PoolCredentialValid(credential) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
+		} else {
+			var valid bool
+			apiKey, valid = middleware.PoolCredentialAPIKey(credential)
+			if !valid {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
 		}
 	}
 
@@ -351,6 +360,9 @@ func ServeReverseProxy(w http.ResponseWriter, r *http.Request, onMain bool) {
 		http.SetCookie(w, &http.Cookie{Name: "pool_acct", Value: artifactEmail, Path: "/", MaxAge: 31536000})
 	}
 	record := service.AccountByEmail(selected)
+	if record != nil && !apiKey.AllowsAccount(record) {
+		record = nil
+	}
 
 	if onMain {
 		if record == nil {

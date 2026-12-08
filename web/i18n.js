@@ -175,14 +175,44 @@
     "号池访问密钥": "Pool access keys",
     "前端号池页面需在请求头带": "Accessing the pool page requires this request header:",
     "才能访问；管理员密码也可用于后台联调和号池访问。": ". The admin password can also be used for admin testing and pool access.",
+    "才能访问；管理员密码也可用于后台联调和号池访问。支持为密钥限定作用域：全部账号、多选指定账号，或按订阅套餐范围自动轮询。": ". The admin password can also be used for admin testing and pool access. Keys can be scoped to all accounts, selected accounts, or subscription plans.",
     "备注名称（可选）": "Label (optional)",
+    "备注名称": "Label",
     "自定义密钥，留空则随机生成": "Custom key (leave empty to generate one)",
+    "密钥作用域": "Key scope",
+    "编辑密钥作用域": "Edit key scope",
+    "作用域": "Scope",
+    "全部账号": "All accounts",
+    "指定账号（多选）": "Selected accounts",
+    "指定订阅范围": "Subscription plans",
+    "订阅轮询": "Plan rotation",
     "新建密钥": "Create key",
+    "创建密钥": "Create key",
+    "自定义密钥": "Custom key",
+    "编辑密钥": "Edit key",
+    "关闭密钥窗口": "Close key dialog",
+    "关闭编辑密钥窗口": "Close edit key dialog",
+    "编辑": "Edit",
+    "保存": "Save",
     "备注": "Label",
     "密钥": "Key",
+    "暂无密钥": "No keys yet",
     "暂无密钥，未创建时号池不校验": "No keys yet. The pool does not check keys until one is created.",
     "密钥已创建": "Key created",
+    "密钥已更新": "Key updated",
     "密钥已删除": "Key deleted",
+    "请至少选择一个账号": "Select at least one account",
+    "请至少选择一个订阅套餐": "Select at least one subscription plan",
+    "选择允许使用的账号（可多选，调用时在选中账号内轮询）": "Select allowed accounts (requests rotate among selected accounts)",
+    "选择订阅套餐范围（请求时自动在所选订阅的可用账号间轮询）": "Select subscription plans (requests rotate among usable accounts in these plans)",
+    "全选当前": "Select visible",
+    "搜索邮箱或订阅套餐…": "Search email or plan…",
+    "已移除": "Removed",
+    "没有匹配的账号": "No matching accounts",
+    "暂无账号，请先导入账号": "No accounts yet. Import accounts first.",
+    "当前账号尚未查询到订阅套餐，可先刷新账号或在下方手动输入套餐名": "No subscription plans detected yet. Refresh accounts or add a plan identifier below.",
+    "手动添加套餐标识，如 claude_pro、claude_max_5x": "Add a plan identifier, e.g. claude_pro, claude_max_5x",
+    "添加套餐": "Add plan",
     "确认删除该密钥？删除后使用它的用户将无法访问号池。": "Delete this key? Anyone using it will lose access to the pool.",
     "删除密钥": "Delete key",
     // api docs
@@ -336,6 +366,11 @@
     "当前版本信息无法读取": "The current version info cannot be read",
     "未登录或密码错误": "Not signed in or wrong password",
     "无效的 API 密钥": "Invalid API key",
+    "指定账号作用域至少需要选择一个账号": "Select at least one account for account-scoped keys",
+    "订阅范围作用域至少需要选择一个订阅套餐": "Select at least one subscription plan for plan-scoped keys",
+    "无效的作用域类型": "Invalid scope type",
+    "无效的密钥 ID": "Invalid key ID",
+    "密钥不存在": "Key not found",
     "无法读取对话内容": "Unable to read the conversation content",
     "对话内容格式错误": "Invalid conversation content format",
     "messages 不能为空": "messages must not be empty",
@@ -370,6 +405,7 @@
     "保存设置失败": "Failed to save settings",
     "加载模型失败": "Failed to load models",
     "创建密钥失败": "Failed to create key",
+    "更新密钥失败": "Failed to update key",
     "删除密钥失败": "Failed to delete key",
     "删除日志失败": "Failed to delete logs",
     "清理日志失败": "Failed to prune logs",
@@ -453,6 +489,12 @@
     [/^Claude2API · (.+)$/, (m) => `Claude2API · ${t(m[1])}`],
     [/^(.+) · Claude2API$/, (m) => `${t(m[1])} · Claude2API`],
     [/^没有可使用模型 (.+) 的账号，请刷新账号模型记录$/, (m) => `No account can use model ${m[1]}. Refresh the account model records.`],
+    [/^当前密钥作用域内没有可使用模型 (.+) 的账号$/, (m) => `No account within this key's scope can use model ${m[1]}.`],
+    [/^指定账号 · (\d+)$/, (m) => `Accounts · ${m[1]}`],
+    [/^(.+) 等 (\d+) 个$/, (m) => `${m[1]} (+${m[2]} total)`],
+    [/^(\d+) 个账号$/, (m) => `${pl(m[1], "account")}`],
+    [/^已选 (\d+) 个$/, (m) => `Selected: ${m[1]}`],
+    [/^已选 (\d+) 个套餐$/, (m) => `Selected: ${pl(m[1], "plan")}`],
     [/^图片大小必须在 1 字节到 (\d+) MB 之间$/, (m) => `Image size must be between 1 byte and ${m[1]} MB`],
     [/^\[错误\] (.+)$/, (m) => `[Error] ${t(m[1])}`],
   ];
@@ -701,6 +743,12 @@
     for (const button of document.querySelectorAll("[data-lang]")) {
       button.setAttribute("aria-pressed", String(button.dataset.lang === lang));
     }
+    for (const button of document.querySelectorAll("[data-lang-toggle]")) {
+      button.textContent = lang === "en" ? "中文" : "EN";
+      const label = lang === "en" ? "切换为中文" : "Switch to English";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+    }
   }
 
   function apply() {
@@ -744,6 +792,10 @@
 
   function init() {
     document.addEventListener("click", (event) => {
+      if (event.target.closest && event.target.closest("[data-lang-toggle]")) {
+        setLang(lang === "en" ? "zh" : "en");
+        return;
+      }
       const button = event.target.closest && event.target.closest("[data-lang]");
       if (button) setLang(button.dataset.lang);
     });

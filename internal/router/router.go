@@ -36,6 +36,7 @@ func NewMainEngine() *gin.Engine {
 
 	admin.GET("/keys", handler.AdminListKeys)
 	admin.POST("/keys", handler.AdminCreateKey)
+	admin.POST("/keys/update", handler.AdminUpdateKey)
 	admin.POST("/keys/delete", handler.AdminDeleteKey)
 
 	admin.GET("/logs", handler.AdminListLogs)

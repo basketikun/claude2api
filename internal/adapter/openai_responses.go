@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"claude2api/internal/middleware"
 	"claude2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -48,6 +49,7 @@ func OpenAIResponses(c *gin.Context) {
 		return
 	}
 	prompt.RawRequest = raw
+	prompt.APIKey = middleware.CurrentAPIKey(c)
 	prompt.MaxTokens, prompt.Temperature, prompt.TopP = req.MaxTokens, req.Temperature, req.TopP
 	if len(tools) > 0 {
 		if req.Stream {

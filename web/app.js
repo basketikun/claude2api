@@ -780,20 +780,256 @@ function switchPage(name) {
   if (name === "overview") overview.load();
   if (name === "pool") pool.load();
   if (name === "system") loadConfig();
-  if (name === "keys") loadKeys();
+  if (name === "keys") refreshKeysPage();
   if (name === "logs") loadLogs();
+}
+
+let KEYS = [];
+let editingKeyId = null;
+
+function knownSubscriptionPlans() {
+  const counts = new Map();
+  for (const a of ACCOUNTS) {
+    const plan = (a.subscription_plan || "").trim();
+    if (!plan) continue;
+    counts.set(plan, (counts.get(plan) || 0) + 1);
+  }
+  return counts;
+}
+
+function createScopeEditor(panelEl, tabsEl) {
+  let scopeType = "all";
+  let selectedAccounts = new Set();
+  let selectedPlans = new Set();
+  let accountSearch = "";
+
+  function syncTabs() {
+    tabsEl.querySelectorAll(".scope-mode-btn").forEach((btn) => {
+      const active = btn.dataset.scope === scopeType;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+  }
+
+  function render() {
+    if (scopeType === "all") {
+      panelEl.classList.add("hidden");
+      panelEl.innerHTML = "";
+      return;
+    }
+    panelEl.classList.remove("hidden");
+
+    if (scopeType === "accounts") {
+      const kw = accountSearch.trim().toLowerCase();
+      const accountMap = new Map(ACCOUNTS.map((a) => [a.email, a]));
+      const allItems = [
+        ...ACCOUNTS.map((a) => ({
+          email: a.email,
+          plan: a.subscription_plan || "",
+          status: statusOf(a),
+          missing: false,
+        })),
+        ...[...selectedAccounts]
+          .filter((email) => !accountMap.has(email))
+          .map((email) => ({ email, plan: "", status: "missing", missing: true })),
+      ];
+      const filtered = allItems.filter((item) => {
+        if (!kw) return true;
+        return (
+          item.email.toLowerCase().includes(kw) ||
+          item.plan.toLowerCase().includes(kw) ||
+          accountPlanText(item.plan).toLowerCase().includes(kw)
+        );
+      });
+
+      panelEl.innerHTML = `
+        <div class="scope-panel-head">
+          <div class="scope-panel-title">选择允许使用的账号（可多选，调用时在选中账号内轮询）</div>
+          <div class="scope-panel-meta">
+            <span class="scope-count">已选 ${selectedAccounts.size} 个</span>
+            <button type="button" class="btn-sm act-scope-select-all">全选当前</button>
+            <button type="button" class="btn-sm act-scope-clear">清空</button>
+          </div>
+        </div>
+        <input type="search" class="inp scope-search" placeholder="搜索邮箱或订阅套餐…" value="${esc(accountSearch)}" />
+        <div class="scope-account-list">
+          ${
+            filtered.length
+              ? filtered
+                  .map(
+                    (item) => `
+                <label class="scope-account-item${selectedAccounts.has(item.email) ? " selected" : ""}">
+                  <input type="checkbox" class="scope-account-cb" value="${esc(item.email)}" ${selectedAccounts.has(item.email) ? "checked" : ""} />
+                  <span class="mono scope-account-email">${esc(item.email)}</span>
+                  <span class="scope-account-tags">
+                    ${item.missing ? '<span class="badge expired">已移除</span>' : `${statusBadge(item.status)}<span class="account-plan" title="${esc(item.plan)}">${esc(accountPlanText(item.plan))}</span>`}
+                  </span>
+                </label>`,
+                  )
+                  .join("")
+              : `<div class="scope-empty">${ACCOUNTS.length ? "没有匹配的账号" : "暂无账号，请先导入账号"}</div>`
+          }
+        </div>
+      `;
+      return;
+    }
+
+    if (scopeType === "plans") {
+      const planCounts = knownSubscriptionPlans();
+      const plans = [...new Set([...planCounts.keys(), ...selectedPlans])].sort();
+      panelEl.innerHTML = `
+        <div class="scope-panel-head">
+          <div class="scope-panel-title">选择订阅套餐范围（请求时自动在所选订阅的可用账号间轮询）</div>
+          <div class="scope-panel-meta">
+            <span class="scope-count">已选 ${selectedPlans.size} 个套餐</span>
+            <button type="button" class="btn-sm act-scope-clear">清空</button>
+          </div>
+        </div>
+        <div class="scope-plan-list">
+          ${
+            plans.length
+              ? plans
+                  .map((plan) => {
+                    const cnt = planCounts.get(plan) || 0;
+                    const checked = selectedPlans.has(plan);
+                    return `
+                      <label class="scope-plan-pill${checked ? " selected" : ""}" title="${esc(plan)}">
+                        <input type="checkbox" class="scope-plan-cb" value="${esc(plan)}" ${checked ? "checked" : ""} />
+                        <span>${esc(accountPlanText(plan))}</span>
+                        <small>${cnt} 个账号</small>
+                      </label>`;
+                  })
+                  .join("")
+              : '<div class="scope-empty">当前账号尚未查询到订阅套餐，可先刷新账号或在下方手动输入套餐名</div>'
+          }
+        </div>
+        <div class="scope-plan-custom">
+          <input type="text" class="inp scope-plan-input" placeholder="手动添加套餐标识，如 claude_pro、claude_max_5x" />
+          <button type="button" class="btn-sm act-scope-add-plan">添加套餐</button>
+        </div>
+      `;
+    }
+  }
+
+  tabsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".scope-mode-btn");
+    if (!btn) return;
+    scopeType = btn.dataset.scope || "all";
+    syncTabs();
+    render();
+  });
+
+  panelEl.addEventListener("input", (e) => {
+    if (e.target.classList.contains("scope-search")) {
+      const pos = e.target.selectionStart;
+      accountSearch = e.target.value;
+      render();
+      const input = panelEl.querySelector(".scope-search");
+      if (input) {
+        input.focus();
+        input.setSelectionRange(pos, pos);
+      }
+    }
+  });
+
+  panelEl.addEventListener("change", (e) => {
+    if (e.target.classList.contains("scope-account-cb")) {
+      if (e.target.checked) selectedAccounts.add(e.target.value);
+      else selectedAccounts.delete(e.target.value);
+      render();
+    } else if (e.target.classList.contains("scope-plan-cb")) {
+      if (e.target.checked) selectedPlans.add(e.target.value);
+      else selectedPlans.delete(e.target.value);
+      render();
+    }
+  });
+
+  panelEl.addEventListener("click", (e) => {
+    if (e.target.classList.contains("act-scope-select-all")) {
+      panelEl.querySelectorAll(".scope-account-cb").forEach((cb) => {
+        selectedAccounts.add(cb.value);
+      });
+      render();
+    } else if (e.target.classList.contains("act-scope-clear")) {
+      if (scopeType === "accounts") selectedAccounts.clear();
+      else if (scopeType === "plans") selectedPlans.clear();
+      render();
+    } else if (e.target.classList.contains("act-scope-add-plan")) {
+      const input = panelEl.querySelector(".scope-plan-input");
+      const val = (input?.value || "").trim();
+      if (!val) return;
+      selectedPlans.add(val);
+      render();
+    }
+  });
+
+  panelEl.addEventListener("keydown", (e) => {
+    if (e.target.classList.contains("scope-plan-input") && e.key === "Enter") {
+      e.preventDefault();
+      const val = e.target.value.trim();
+      if (!val) return;
+      selectedPlans.add(val);
+      render();
+    }
+  });
+
+  return {
+    getValue() {
+      return {
+        scope_type: scopeType,
+        scope_accounts: scopeType === "accounts" ? [...selectedAccounts] : [],
+        scope_plans: scopeType === "plans" ? [...selectedPlans] : [],
+      };
+    },
+    setValue({ scope_type = "all", scope_accounts = [], scope_plans = [] } = {}) {
+      scopeType = scope_type || "all";
+      selectedAccounts = new Set(scope_accounts || []);
+      selectedPlans = new Set(scope_plans || []);
+      accountSearch = "";
+      syncTabs();
+      render();
+    },
+    render,
+  };
+}
+
+const keyModalScope = createScopeEditor($("#key-edit-scope-panel"), $("#key-scope-tabs"));
+
+function renderKeyScopeCell(k) {
+  const type = k.scope_type || "all";
+  if (type === "accounts") {
+    const list = k.scope_accounts || [];
+    const preview = list.slice(0, 2).join("、") + (list.length > 2 ? ` 等 ${list.length} 个` : "");
+    return `<div class="key-scope-cell" title="${esc(list.join("\n"))}">
+      <span class="scope-badge accounts">指定账号 · ${list.length}</span>
+      ${preview ? `<span class="scope-summary mono">${esc(preview)}</span>` : ""}
+    </div>`;
+  }
+  if (type === "plans") {
+    const plans = k.scope_plans || [];
+    return `<div class="key-scope-cell" title="${esc(plans.join(", "))}">
+      <span class="scope-badge plans">订阅轮询</span>
+      <span class="scope-plan-tags">${plans.map((p) => `<span class="account-plan" title="${esc(p)}">${esc(accountPlanText(p))}</span>`).join("")}</span>
+    </div>`;
+  }
+  return '<div class="key-scope-cell"><span class="scope-badge all">全部账号</span></div>';
+}
+
+async function refreshKeysPage() {
+  await Promise.all([loadAccounts(), loadKeys()]);
+  if (!$("#key-edit-mask").classList.contains("hidden")) keyModalScope.render();
 }
 
 async function loadKeys() {
   const body = $("#keys-body");
   try {
     const data = await api("/api/keys");
-    const keys = data.keys || [];
-    if (!keys.length) {
-      body.innerHTML = `<tr><td colspan="5" class="empty">暂无密钥，未创建时号池不校验</td></tr>`;
+    KEYS = data.keys || [];
+    if (!KEYS.length) {
+      body.innerHTML = `<tr><td colspan="6" class="empty">暂无密钥</td></tr>`;
       return;
     }
-    body.innerHTML = keys
+    body.innerHTML = KEYS
       .map(
         (k, i) => `
       <tr data-id="${k.id}">
@@ -801,30 +1037,89 @@ async function loadKeys() {
         <td>${esc(k.name || "—")}</td>
         <td><div class="key-cell"><span class="k">${esc(k.key)}</span>
           <button class="btn-sm act-copy">复制</button></div></td>
+        <td>${renderKeyScopeCell(k)}</td>
         <td class="mono">${esc(fmtTime(k.created_at) || "—")}</td>
-        <td><button class="btn-sm btn-danger act-key-del">删除</button></td>
+        <td>
+          <button class="btn-sm act-key-edit">编辑</button>
+          <button class="btn-sm btn-danger act-key-del">删除</button>
+        </td>
       </tr>`,
       )
       .join("");
   } catch (e) {
-    body.innerHTML = `<tr><td colspan="5" class="empty">加载失败：${esc(e.message)}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="empty">加载失败：${esc(e.message)}</td></tr>`;
   }
 }
 
-async function createKey() {
-  const name = $("#key-name").value.trim();
-  const value = $("#key-value").value.trim();
-  $("#btn-key-create").disabled = true;
+function openCreateKey() {
+  editingKeyId = null;
+  $("#key-modal-title").textContent = "新建密钥";
+  $("#key-modal-value-label").textContent = "自定义密钥";
+  const valInput = $("#key-edit-value");
+  valInput.value = "";
+  valInput.readOnly = false;
+  valInput.placeholder = "自定义密钥，留空则随机生成";
+  $("#key-edit-name").value = "";
+  $("#btn-key-edit-save").textContent = "创建密钥";
+  keyModalScope.setValue({ scope_type: "all", scope_accounts: [], scope_plans: [] });
+  $("#key-edit-mask").classList.remove("hidden");
+  $("#key-edit-name").focus();
+}
+
+function openEditKey(id) {
+  const k = KEYS.find((x) => String(x.id) === String(id));
+  if (!k) return;
+  editingKeyId = k.id;
+  $("#key-modal-title").textContent = "编辑密钥";
+  $("#key-modal-value-label").textContent = "密钥";
+  const valInput = $("#key-edit-value");
+  valInput.value = k.key || "";
+  valInput.readOnly = true;
+  valInput.placeholder = "";
+  $("#key-edit-name").value = k.name || "";
+  $("#btn-key-edit-save").textContent = "保存";
+  keyModalScope.setValue({
+    scope_type: k.scope_type || "all",
+    scope_accounts: k.scope_accounts || [],
+    scope_plans: k.scope_plans || [],
+  });
+  $("#key-edit-mask").classList.remove("hidden");
+  $("#key-edit-name").focus();
+}
+
+function closeEditKey() {
+  editingKeyId = null;
+  $("#key-edit-mask").classList.add("hidden");
+}
+
+async function saveKeyModal() {
+  const name = $("#key-edit-name").value.trim();
+  const scope = keyModalScope.getValue();
+  if (scope.scope_type === "accounts" && !scope.scope_accounts.length) {
+    return showMsg("请至少选择一个账号", "err");
+  }
+  if (scope.scope_type === "plans" && !scope.scope_plans.length) {
+    return showMsg("请至少选择一个订阅套餐", "err");
+  }
+  const btn = $("#btn-key-edit-save");
+  btn.disabled = true;
   try {
-    await api("/api/keys", "POST", { name, key: value });
-    $("#key-name").value = "";
-    $("#key-value").value = "";
-    await loadKeys();
-    showMsg("密钥已创建", "ok");
+    if (editingKeyId === null) {
+      const value = $("#key-edit-value").value.trim();
+      await api("/api/keys", "POST", { name, key: value, ...scope });
+      closeEditKey();
+      await loadKeys();
+      showMsg("密钥已创建", "ok");
+    } else {
+      await api("/api/keys/update", "POST", { id: editingKeyId, name, ...scope });
+      closeEditKey();
+      await loadKeys();
+      showMsg("密钥已更新", "ok");
+    }
   } catch (e) {
-    showMsg("创建密钥失败: " + e.message, "err");
+    showMsg((editingKeyId === null ? "创建密钥失败: " : "更新密钥失败: ") + e.message, "err");
   } finally {
-    $("#btn-key-create").disabled = false;
+    btn.disabled = false;
   }
 }
 
@@ -1078,7 +1373,7 @@ $("#import-mask").addEventListener("click", (e) => {
 $("#btn-del-expired").addEventListener("click", deleteExpired);
 $("#btn-cfg-save").addEventListener("click", saveConfig);
 $("#btn-logout").addEventListener("click", logout);
-$("#btn-key-create").addEventListener("click", createKey);
+$("#btn-key-create").addEventListener("click", openCreateKey);
 $("#btn-test-send").addEventListener("click", sendTestChat);
 $("#btn-chat-clear").addEventListener("click", () => {
   chatHistory = [];
@@ -1164,6 +1459,7 @@ $("#keys-body").addEventListener("click", (e) => {
   const tr = e.target.closest("tr[data-id]");
   if (!tr) return;
   if (e.target.classList.contains("act-key-del")) deleteKey(tr.dataset.id);
+  else if (e.target.classList.contains("act-key-edit")) openEditKey(tr.dataset.id);
   else if (e.target.classList.contains("act-copy")) {
     const key = tr.querySelector(".k")?.textContent || "";
     navigator.clipboard?.writeText(key).then(
@@ -1171,6 +1467,13 @@ $("#keys-body").addEventListener("click", (e) => {
       () => showMsg("复制失败，请手动选择", "err"),
     );
   }
+});
+$("#btn-key-edit-save").addEventListener("click", saveKeyModal);
+for (const id of ["#btn-key-edit-cancel", "#key-edit-close"]) {
+  $(id).addEventListener("click", closeEditKey);
+}
+$("#key-edit-mask").addEventListener("click", (e) => {
+  if (e.target === $("#key-edit-mask")) closeEditKey();
 });
 
 $("#detail-close").addEventListener("click", closeDetail);
@@ -1180,6 +1483,8 @@ $("#detail-mask").addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#detail-mask").classList.contains("hidden"))
     closeDetail();
+  if (e.key === "Escape" && !$("#key-edit-mask").classList.contains("hidden"))
+    closeEditKey();
   if (e.key === "Escape") $("#import-mask").classList.add("hidden");
 });
 

@@ -10,10 +10,7 @@
   </head>
   <body>
     <section class="view view-login hidden">
-      <div class="lang-toggle" translate="no" role="group" aria-label="Language">
-        <button type="button" data-lang="en" aria-pressed="false">EN</button>
-        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
-      </div>
+      <button type="button" class="lang-toggle" data-lang-toggle translate="no" aria-label="Switch language">EN</button>
       <div class="login-shell">
         <div class="box">
           <a class="login-brand" href="/" aria-label="Claude2API 首页">
@@ -60,13 +57,10 @@
           <button class="nav-item" data-page="system">系统管理</button>
         </nav>
         <div class="nav-foot">
-          <div class="lang-toggle" translate="no" role="group" aria-label="Language">
-            <button type="button" data-lang="en" aria-pressed="false">EN</button>
-            <button type="button" data-lang="zh" aria-pressed="false">中文</button>
-          </div>
           <div class="project-links">
-            <a class="github-link nav-link" href="https://github.com/basketikun/claude2api" target="_blank" rel="noopener noreferrer"><img src="/static/github.svg" alt="" width="17" height="17">GitHub</a>
+            <a class="github-link nav-link" href="https://github.com/basketikun/claude2api" target="_blank" rel="noopener noreferrer"><img src="/static/github.svg" alt="" width="16" height="16">GitHub</a>
             <button id="app-version" type="button" class="version-link nav-link" aria-haspopup="dialog" aria-controls="version-dialog" title="查看版本更新记录"><span id="app-version-text">读取版本…</span><i id="version-update-dot" class="hidden" aria-hidden="true"></i></button>
+            <button type="button" class="lang-toggle" data-lang-toggle translate="no" aria-label="Switch language">EN</button>
           </div>
           <span id="version-update-status" class="version-update-status hidden" role="status"></span>
           <button id="btn-logout" class="nav-link nav-logout">退出登录</button>
@@ -253,6 +247,9 @@
         <section class="page hidden" id="page-keys">
           <header class="page-head">
             <h2>密钥管理</h2>
+            <button id="btn-key-create" class="btn btn-primary">
+              新建密钥
+            </button>
           </header>
 
           <div class="form-block">
@@ -260,38 +257,22 @@
             <p class="block-desc">
               前端号池页面需在请求头带
               <code>Authorization: Bearer &lt;密钥&gt;</code>
-              才能访问；管理员密码也可用于后台联调和号池访问。
+              才能访问；管理员密码也可用于后台联调和号池访问。支持为密钥限定作用域：全部账号、多选指定账号，或按订阅套餐范围自动轮询。
             </p>
-            <div class="key-new">
-              <input
-                id="key-name"
-                type="text"
-                class="inp"
-                placeholder="备注名称（可选）"
-              />
-              <input
-                id="key-value"
-                type="text"
-                class="inp"
-                placeholder="自定义密钥，留空则随机生成"
-              />
-              <button id="btn-key-create" class="btn btn-primary">
-                新建密钥
-              </button>
-            </div>
-            <table class="acc-table" style="margin-top: 16px">
+            <table class="acc-table" style="margin-top: 12px">
               <thead>
                 <tr>
                   <th class="col-idx">#</th>
                   <th>备注</th>
                   <th>密钥</th>
+                  <th>作用域</th>
                   <th>创建时间</th>
                   <th class="col-act">操作</th>
                 </tr>
               </thead>
               <tbody id="keys-body">
                 <tr>
-                  <td colspan="5" class="empty">加载中…</td>
+                  <td colspan="6" class="empty">加载中…</td>
                 </tr>
               </tbody>
             </table>
@@ -663,6 +644,39 @@
           />
           <button id="pool-key-submit" class="btn btn-primary">确定</button>
           <div id="pool-key-err" class="key-err"></div>
+        </div>
+      </div>
+    </div>
+    <div id="key-edit-mask" class="modal-mask hidden">
+      <div class="modal modal-lg">
+        <div class="modal-head">
+          <div class="modal-title" id="key-modal-title">新建密钥</div>
+          <button id="key-edit-close" class="btn-link modal-x" aria-label="关闭密钥窗口">×</button>
+        </div>
+        <div class="modal-body detail-body">
+          <div class="key-edit-fields">
+            <label class="field">
+              备注名称
+              <input id="key-edit-name" type="text" class="inp" placeholder="备注名称（可选）" />
+            </label>
+            <label class="field">
+              <span id="key-modal-value-label">自定义密钥</span>
+              <input id="key-edit-value" type="text" class="inp mono" placeholder="自定义密钥，留空则随机生成" />
+            </label>
+            <div class="field">
+              <span>作用域</span>
+              <div id="key-scope-tabs" class="scope-mode-tabs" role="radiogroup" aria-label="密钥作用域">
+                <button type="button" class="scope-mode-btn active" data-scope="all" aria-checked="true">全部账号</button>
+                <button type="button" class="scope-mode-btn" data-scope="accounts" aria-checked="false">指定账号（多选）</button>
+                <button type="button" class="scope-mode-btn" data-scope="plans" aria-checked="false">指定订阅范围</button>
+              </div>
+            </div>
+          </div>
+          <div id="key-edit-scope-panel" class="key-scope-panel hidden"></div>
+        </div>
+        <div class="modal-foot">
+          <button id="btn-key-edit-cancel" class="btn">取消</button>
+          <button id="btn-key-edit-save" class="btn btn-primary">创建密钥</button>
         </div>
       </div>
     </div>

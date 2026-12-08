@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	apiIndex     int
+	apiIndexes   = map[int64]int{}
 	apiIndexLock sync.Mutex
 	apiClients   = map[string]*accountClient{}
 )
@@ -36,15 +36,15 @@ func clientFor(acct *repository.Account, proxy string) *accountClient {
 	return client
 }
 
-// pickAPIAccount 轮询可用账号。
-func pickAPIAccount(model string) *repository.Account {
+// pickAPIAccount 在密钥作用域内轮询可用账号。
+func pickAPIAccount(model string, apiKey *repository.APIKey) *repository.Account {
 	accounts := repository.LoadAccounts()
 	usable := make([]repository.Account, 0, len(accounts))
 	active := map[string]bool{}
 	for i := range accounts {
 		if AccountUsable(&accounts[i]) {
 			active[accounts[i].Email] = true
-			if AccountSupportsModel(&accounts[i], model) {
+			if apiKey.AllowsAccount(&accounts[i]) && AccountSupportsModel(&accounts[i], model) {
 				usable = append(usable, accounts[i])
 			}
 		}
@@ -59,8 +59,13 @@ func pickAPIAccount(model string) *repository.Account {
 		apiIndexLock.Unlock()
 		return nil
 	}
-	acct := usable[apiIndex%len(usable)]
-	apiIndex++
+	var keyID int64
+	if apiKey != nil {
+		keyID = apiKey.ID
+	}
+	idx := apiIndexes[keyID]
+	acct := usable[idx%len(usable)]
+	apiIndexes[keyID] = idx + 1
 	apiIndexLock.Unlock()
 	return &acct
 }
@@ -93,8 +98,11 @@ func (Dispatcher) Complete(reqModel string, prompt Prompt, onText func(string)) 
 
 	var lastErr error
 	for attempt := 0; attempt <= retries; attempt++ {
-		acct := pickAPIAccount(reqModel)
+		acct := pickAPIAccount(reqModel, prompt.APIKey)
 		if acct == nil {
+			if prompt.APIKey.IsScoped() {
+				return res, fmt.Errorf("当前密钥作用域内没有可使用模型 %s 的账号", reqModel)
+			}
 			return res, fmt.Errorf("没有可使用模型 %s 的账号，请刷新账号模型记录", reqModel)
 		}
 		email := acct.Email

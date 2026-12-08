@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"claude2api/internal/middleware"
 	"claude2api/internal/repository"
 	"claude2api/internal/service"
 
@@ -12,9 +13,10 @@ import (
 
 func PoolList(c *gin.Context) {
 	current, _ := c.Cookie("pool_acct")
+	apiKey := middleware.CurrentAPIKey(c)
 	items := []gin.H{}
 	for _, account := range repository.LoadAccounts() {
-		if !service.AccountUsable(&account) {
+		if !service.AccountUsable(&account) || !apiKey.AllowsAccount(&account) {
 			continue
 		}
 		status := account.Status
@@ -28,7 +30,8 @@ func PoolList(c *gin.Context) {
 
 func PoolSelect(c *gin.Context) {
 	email := c.Query("email")
-	if service.AccountByEmail(email) != nil {
+	apiKey := middleware.CurrentAPIKey(c)
+	if acct := service.AccountByEmail(email); acct != nil && apiKey.AllowsAccount(acct) {
 		c.SetCookie("pool_acct", email, 31536000, "/", "", false, false)
 		c.SetCookie("mirror", "claude", 31536000, "/", "", false, false)
 		slog.Info("[号池] 切换当前账号", "email", email)

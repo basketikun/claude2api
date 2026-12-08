@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"claude2api/internal/middleware"
 	"claude2api/internal/repository"
 	"claude2api/internal/service"
 
@@ -67,6 +68,7 @@ func AnthropicMessages(c *gin.Context) {
 	prompt.ForceInline = true
 	prompt.Text += "\n\nContinue the conversation above with only the assistant's next response."
 	prompt.RawRequest = raw
+	prompt.APIKey = middleware.CurrentAPIKey(c)
 	prompt.MaxTokens, prompt.Temperature, prompt.TopP, prompt.Stop = req.MaxTokens, req.Temperature, req.TopP, req.StopSequences
 	if len(tools) > 0 {
 		if req.Stream {
