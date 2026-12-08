@@ -62,7 +62,7 @@ function initAdmin(initialPage = "overview", currentRole = "admin") {
   const adminRoot = document.querySelector(".view-admin");
   const $ = (sel) => adminRoot.querySelector(sel);
 
-  for (const select of adminRoot.querySelectorAll("select")) {
+  for (const select of adminRoot.querySelectorAll("select:not([data-lang-select])")) {
     if (!select.tomselect) new TomSelect(select, {
       controlInput: null,
       copyClassesToDropdown: false,
