@@ -1,9 +1,10 @@
 "use strict";
 
 /*
- * Runtime UI translation (zh -> en). The HTML/JS sources stay Chinese; this file
- * rewrites text nodes and a few attributes in English mode and restores the
- * original text when switching back. No build step, no dependencies.
+ * Runtime UI translation (zh -> en / registered locales such as he).
+ * The HTML/JS sources stay Chinese; this file rewrites text nodes and a few
+ * attributes in the active locale and restores the original Chinese text when
+ * switching languages. No build step, no dependencies.
  */
 (function () {
   const STORAGE_KEY = "claude2api_lang";
@@ -493,7 +494,7 @@
     [/^没有可使用模型 (.+) 的账号，请刷新账号模型记录$/, (m) => `No account can use model ${m[1]}. Refresh the account model records.`],
     [/^当前密钥作用域内没有可使用模型 (.+) 的账号$/, (m) => `No account within this key's scope can use model ${m[1]}.`],
     [/^指定账号 · (\d+)$/, (m) => `Accounts · ${m[1]}`],
-    [/^(.+) 等 (\d+) 个$/, (m) => `${m[1]} (+${m[2]} total)`],
+    [/^(.+) 等 (\d+) 个$/, (m) => `${m[1].replace(/、/g, ", ")} (+${m[2]} total)`],
     [/^(\d+) 个账号$/, (m) => `${pl(m[1], "account")}`],
     [/^已选 (\d+) 个$/, (m) => `Selected: ${m[1]}`],
     [/^已选 (\d+) 个套餐$/, (m) => `Selected: ${pl(m[1], "plan")}`],
@@ -556,76 +557,161 @@
   ];
 
   // ------------------------------------------------------------ translation
-  const exact = new Map(Object.entries(EXACT));
-  const reverse = new Map();
-  const duplicates = new Set();
-  for (const [zh, en] of exact) {
-    if (reverse.has(en)) duplicates.add(en);
-    else reverse.set(en, zh);
-  }
-  for (const en of duplicates) reverse.delete(en);
+  const locales = new Map();
+  const localeOrder = ["zh"];
 
-  const compactEn = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+  function compilePack(code, raw) {
+    const exact = raw.exact instanceof Map ? raw.exact : new Map(Object.entries(raw.exact || {}));
+    const reverse = new Map();
+    const duplicates = new Set();
+    for (const [zh, translated] of exact) {
+      if (reverse.has(translated)) duplicates.add(translated);
+      else reverse.set(translated, zh);
+    }
+    for (const translated of duplicates) reverse.delete(translated);
+
+    const compactFmt = new Intl.NumberFormat(raw.numberLocale || "en-US", {
+      notation: "compact",
+      maximumFractionDigits: 1,
+    });
+    const compactNumber = (value, unit) =>
+      compactFmt.format(parseFloat(value) * (unit === "万" ? 1e4 : 1e8));
+
+    const pack = {
+      code,
+      htmlLang: raw.htmlLang || code,
+      dir: raw.dir === "rtl" ? "rtl" : "ltr",
+      label: raw.label || code.toUpperCase(),
+      nativeName: raw.nativeName || raw.label || code,
+      switchLabel: raw.switchLabel || `Switch to ${raw.nativeName || code}`,
+      fallback: raw.fallback || null,
+      exact,
+      reverse,
+      context: raw.context || [],
+      prefixes: raw.prefixes || {},
+      regex: raw.regex || [],
+      phrases: (raw.phrases || []).slice().sort((a, b) => b[0].length - a[0].length),
+      punctuation: raw.punctuation || PUNCTUATION,
+      compactNumber,
+    };
+    pack.ctx = {
+      t: (text) => translateFor(pack, String(text), null, false),
+      compactNumber,
+    };
+    return pack;
+  }
+
   function compactNumber(value, unit) {
-    return compactEn.format(parseFloat(value) * (unit === "万" ? 1e4 : 1e8));
+    const enPack = locales.get("en");
+    return enPack ? enPack.compactNumber(value, unit) : value + unit;
   }
 
-  function lookup(core, element, strict) {
-    for (const [selector, zh, en] of CONTEXT) {
-      if (zh === core && element && element.closest(selector)) return en;
+  function lookupStructured(pack, core, element, strict) {
+    for (const [selector, zh, translated] of pack.context) {
+      if (zh === core && element && element.closest(selector)) return translated;
     }
     if (!strict) {
-      if (exact.has(core)) return exact.get(core);
-      for (const [pattern, build] of REGEX) {
+      if (pack.exact.has(core)) return pack.exact.get(core);
+      for (const [pattern, build] of pack.regex) {
         const m = pattern.exec(core);
-        if (m) return build(m);
+        if (m) return build(m, pack.ctx);
       }
     }
     const prefix = /^([^:：]+)\s*[:：]\s*([\s\S]*)$/.exec(core);
-    if (prefix && PREFIXES[prefix[1].trim()]) {
+    if (prefix && pack.prefixes[prefix[1].trim()]) {
       const detail = prefix[2].trim();
-      return detail ? `${PREFIXES[prefix[1].trim()]}: ${t(detail)}` : PREFIXES[prefix[1].trim()];
+      const head = pack.prefixes[prefix[1].trim()];
+      return detail ? `${head}: ${translateFor(pack, detail, null, false)}` : head;
     }
     if (strict) return null;
     const collapsed = core.replace(/\s+/g, " ");
-    if (collapsed !== core && exact.has(collapsed)) return exact.get(collapsed);
-    if (core.includes("\n")) {
-      const lines = core.split("\n").map((line) => translateText(line, element, false));
-      if (lines.some((line, i) => line !== core.split("\n")[i])) return lines.join("\n");
-    }
+    if (collapsed !== core && pack.exact.has(collapsed)) return pack.exact.get(collapsed);
+    return null;
+  }
+
+  function lookupFragment(pack, core) {
     let out = core;
-    for (const [zh, en] of PHRASES) out = out.split(zh).join(en);
-    for (const [zh, en] of PUNCTUATION) out = out.split(zh).join(en);
-    out = out.replace(/(\d)\s*(万|亿)/g, (_, v, u) => compactNumber(v, u)).replace(/ {2,}/g, " ").replace(/\s+([.,;:)])/g, "$1").trim();
+    for (const [zh, translated] of pack.phrases) out = out.split(zh).join(translated);
+    for (const [zh, translated] of pack.punctuation) out = out.split(zh).join(translated);
+    out = out
+      .replace(/(\d+(?:\.\d+)?)\s*(万|亿)/g, (_, v, u) => pack.compactNumber(v, u))
+      .replace(/ {2,}/g, " ")
+      .replace(/\s+([.,;:)])/g, "$1")
+      .trim();
     return out !== core ? out : null;
   }
 
-  function translateText(raw, element, strict) {
-    if (!CJK.test(raw)) return raw;
+  function lookupFor(pack, core, element, strict) {
+    const direct = lookupStructured(pack, core, element, strict);
+    if (direct != null) return direct;
+    const fallbackPack = pack.fallback ? locales.get(pack.fallback) : null;
+    if (strict) {
+      return fallbackPack ? lookupStructured(fallbackPack, core, element, true) : null;
+    }
+    if (core.includes("\n")) {
+      const rawLines = core.split("\n");
+      const lines = rawLines.map((line) => translateFor(pack, line, element, false));
+      if (lines.some((line, i) => line !== rawLines[i])) return lines.join("\n");
+    }
+    if (fallbackPack) {
+      const fb = lookupStructured(fallbackPack, core, element, false);
+      if (fb != null) return fb;
+    }
+    const frag = lookupFragment(pack, core);
+    if (frag != null) return frag;
+    if (fallbackPack) return lookupFragment(fallbackPack, core);
+    return null;
+  }
+
+  function translateFor(pack, raw, element, strict) {
+    if (!pack || !CJK.test(raw)) return raw;
     const parts = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
-    const out = lookup(parts[2], element, strict);
+    const out = lookupFor(pack, parts[2], element, strict);
     if (out == null) return raw;
     const lead = /^[.,;:!?)]/.test(out) ? "" : parts[1];
     return lead + out + parts[3];
   }
 
+  function reverseLookup(key) {
+    for (const pack of locales.values()) {
+      if (pack.reverse.has(key)) return pack.reverse.get(key);
+    }
+    return null;
+  }
+
   // ------------------------------------------------------------------ state
   let lang = "en";
+  let appliedLang = "zh";
+  let initialized = false;
   const textStore = new WeakMap();
   const attrStore = new WeakMap();
   let observer = null;
   const nativeDialogs = { alert: window.alert, confirm: window.confirm, prompt: window.prompt };
 
+  function isSupportedLang(code) {
+    return code === "zh" || locales.has(code);
+  }
+
   function detectLanguage() {
     let saved = null;
     try { saved = localStorage.getItem(STORAGE_KEY); } catch { /* storage unavailable */ }
-    if (saved === "en" || saved === "zh") return saved;
-    return /^zh/i.test(navigator.language || "") ? "zh" : "en";
+    if (saved && isSupportedLang(saved)) return saved;
+    const nav = (navigator.language || "").toLowerCase();
+    if (/^zh\b/.test(nav)) return "zh";
+    if (/^(he|iw)\b/.test(nav) && locales.has("he")) return "he";
+    const base = nav.split("-")[0];
+    if (base && locales.has(base)) return base;
+    return "en";
+  }
+
+  function activePack() {
+    return lang === "zh" ? null : locales.get(lang) || null;
   }
 
   function t(text) {
-    if (lang !== "en" || typeof text !== "string") return text;
-    return translateText(text, null, false);
+    const pack = activePack();
+    if (!pack || typeof text !== "string") return text;
+    return translateFor(pack, text, null, false);
   }
 
   function inSelector(element, selector) {
@@ -637,12 +723,13 @@
     if (!parent || inSelector(parent, SKIP_TEXT)) return;
     const current = node.nodeValue;
     const record = textStore.get(node);
-    if (lang === "en") {
-      if (record && record.en === current) return;
+    const pack = activePack();
+    if (pack) {
+      if (record && record.lang === lang && record.out === current) return;
       if (CJK.test(current)) {
-        const out = translateText(current, parent, !!inSelector(parent, STRICT));
+        const out = translateFor(pack, current, parent, !!inSelector(parent, STRICT));
         if (out !== current) {
-          textStore.set(node, { zh: current, en: out });
+          textStore.set(node, { zh: current, lang, out });
           node.nodeValue = out;
         } else textStore.delete(node);
         return;
@@ -651,10 +738,10 @@
     }
     // Tom Select copies option text into its own DOM/state; recover the Chinese source.
     const key = current.trim();
-    if (reverse.has(key) && inSelector(parent, TS)) {
-      const zh = reverse.get(key);
+    const zh = reverseLookup(key);
+    if (zh && inSelector(parent, TS)) {
       if (lang === "zh") node.nodeValue = current.replace(key, zh);
-      else textStore.set(node, { zh: current.replace(key, zh), en: current });
+      else textStore.set(node, { zh: current.replace(key, zh), lang, out: current });
     }
   }
 
@@ -663,12 +750,13 @@
     const current = element.getAttribute(name);
     const records = attrStore.get(element) || {};
     const record = records[name];
-    if (lang === "en") {
-      if (record && record.en === current) return;
+    const pack = activePack();
+    if (pack) {
+      if (record && record.lang === lang && record.out === current) return;
       if (CJK.test(current)) {
-        const out = translateText(current, element, false);
+        const out = translateFor(pack, current, element, false);
         if (out !== current) {
-          records[name] = { zh: current, en: out };
+          records[name] = { zh: current, lang, out };
           attrStore.set(element, records);
           element.setAttribute(name, out);
         } else delete records[name];
@@ -677,11 +765,11 @@
       delete records[name];
     }
     const key = current.trim();
-    if (reverse.has(key) && inSelector(element, TS)) {
-      const zh = reverse.get(key);
+    const zh = reverseLookup(key);
+    if (zh && inSelector(element, TS)) {
       if (lang === "zh") element.setAttribute(name, zh);
       else {
-        records[name] = { zh, en: current };
+        records[name] = { zh, lang, out: current };
         attrStore.set(element, records);
       }
     }
@@ -704,18 +792,31 @@
     do {
       if (node.nodeType === Node.TEXT_NODE) {
         const record = textStore.get(node);
-        if (record && record.en === node.nodeValue) node.nodeValue = record.zh;
+        if (record && record.out === node.nodeValue) node.nodeValue = record.zh;
         textStore.delete(node);
-        processText(node);
+        // Recover Tom Select copied strings back to Chinese before re-translating.
+        const parent = node.parentElement;
+        if (parent && inSelector(parent, TS)) {
+          const key = node.nodeValue.trim();
+          const zh = reverseLookup(key);
+          if (zh) node.nodeValue = node.nodeValue.replace(key, zh);
+        }
       } else {
         const records = attrStore.get(node);
         if (records) {
           for (const name of Object.keys(records)) {
-            if (node.getAttribute(name) === records[name].en) node.setAttribute(name, records[name].zh);
+            if (node.getAttribute(name) === records[name].out) node.setAttribute(name, records[name].zh);
           }
           attrStore.delete(node);
         }
-        for (const name of ATTRS) processAttribute(node, name);
+        if (inSelector(node, TS)) {
+          for (const name of ATTRS) {
+            if (!node.hasAttribute(name)) continue;
+            const key = node.getAttribute(name).trim();
+            const zh = reverseLookup(key);
+            if (zh) node.setAttribute(name, zh);
+          }
+        }
       }
     } while ((node = walker.nextNode()));
   }
@@ -740,14 +841,30 @@
     });
   }
 
+  function applyDocumentMeta() {
+    const pack = activePack();
+    document.documentElement.lang = pack ? pack.htmlLang : "zh-CN";
+    document.documentElement.dir = pack ? pack.dir : "ltr";
+  }
+
+  function nextLanguage(current) {
+    const idx = localeOrder.indexOf(current);
+    return localeOrder[(idx + 1) % localeOrder.length];
+  }
+
   function syncToggles() {
-    document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+    applyDocumentMeta();
+    for (const select of document.querySelectorAll("[data-lang-select]")) {
+      if (select.value !== lang) select.value = lang;
+    }
     for (const button of document.querySelectorAll("[data-lang]")) {
       button.setAttribute("aria-pressed", String(button.dataset.lang === lang));
     }
+    const nextCode = nextLanguage(lang);
+    const nextPack = locales.get(nextCode);
     for (const button of document.querySelectorAll("[data-lang-toggle]")) {
-      button.textContent = lang === "en" ? "中文" : "EN";
-      const label = lang === "en" ? "切换为中文" : "Switch to English";
+      button.textContent = nextPack ? nextPack.label : "中文";
+      const label = nextPack ? nextPack.switchLabel : "切换为中文";
       button.title = label;
       button.setAttribute("aria-label", label);
     }
@@ -755,14 +872,15 @@
 
   function apply() {
     if (observer) observer.disconnect();
-    if (lang === "en") processTree(document.documentElement);
-    else restoreTree(document.documentElement);
+    if (appliedLang !== "zh") restoreTree(document.documentElement);
+    if (lang !== "zh") processTree(document.documentElement);
+    appliedLang = lang;
     syncToggles();
     startObserver();
   }
 
   function setLang(next) {
-    if (next !== "en" && next !== "zh") return;
+    if (!isSupportedLang(next)) return;
     const changed = next !== lang;
     lang = next;
     try { localStorage.setItem(STORAGE_KEY, lang); } catch { /* storage unavailable */ }
@@ -770,36 +888,92 @@
     if (changed) document.dispatchEvent(new CustomEvent("claude2api:langchange", { detail: { lang } }));
   }
 
+  // Hide the page until the first translation to avoid a flash of Chinese text.
+  let hider = null;
+  function ensureHider() {
+    if (lang === "zh") {
+      document.documentElement.removeAttribute("data-i18n-pending");
+      if (hider) { hider.remove(); hider = null; }
+      return;
+    }
+    if (!hider && document.head) {
+      hider = document.createElement("style");
+      hider.textContent = "html[data-i18n-pending] body{visibility:hidden}";
+      document.head.appendChild(hider);
+    }
+    document.documentElement.setAttribute("data-i18n-pending", "");
+  }
+
+  function reveal() {
+    document.documentElement.removeAttribute("data-i18n-pending");
+    if (hider) { hider.remove(); hider = null; }
+  }
+
+  function register(code, rawPack) {
+    if (!code || code === "zh") return;
+    locales.set(code, compilePack(code, rawPack));
+    if (!localeOrder.includes(code)) localeOrder.push(code);
+    if (!initialized) {
+      lang = detectLanguage();
+      applyDocumentMeta();
+      ensureHider();
+    } else {
+      let saved = null;
+      try { saved = localStorage.getItem(STORAGE_KEY); } catch { /* storage unavailable */ }
+      if (saved === code && lang !== code) setLang(code);
+      else syncToggles();
+    }
+  }
+
+  // Register built-in English pack.
+  locales.set("en", compilePack("en", {
+    htmlLang: "en",
+    dir: "ltr",
+    label: "EN",
+    nativeName: "English",
+    switchLabel: "Switch to English",
+    numberLocale: "en-US",
+    exact: EXACT,
+    context: CONTEXT,
+    prefixes: PREFIXES,
+    regex: REGEX,
+    phrases: PHRASES,
+    punctuation: PUNCTUATION,
+  }));
+  localeOrder.push("en");
+
   // ----------------------------------------------------------------- public
-  window.i18n = { t, getLang: () => lang, setLang, translate: (text) => translateText(String(text), null, false) };
+  window.i18n = {
+    t,
+    getLang: () => lang,
+    setLang,
+    getLocales: () => localeOrder.slice(),
+    register,
+    translate: (text) => translateFor(activePack() || locales.get("en"), String(text), null, false),
+  };
 
   window.alert = (message) => nativeDialogs.alert.call(window, message === undefined ? message : t(String(message)));
   window.confirm = (message) => nativeDialogs.confirm.call(window, message === undefined ? message : t(String(message)));
   window.prompt = (message, value) => nativeDialogs.prompt.call(window, message === undefined ? message : t(String(message)), value);
 
   lang = detectLanguage();
-  document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
-
-  // Hide the page until the first translation to avoid a flash of Chinese text.
-  const hider = document.createElement("style");
-  if (lang === "en") {
-    hider.textContent = "html[data-i18n-pending] body{visibility:hidden}";
-    document.head.appendChild(hider);
-    document.documentElement.setAttribute("data-i18n-pending", "");
-  }
-  const reveal = () => {
-    document.documentElement.removeAttribute("data-i18n-pending");
-    hider.remove();
-  };
+  applyDocumentMeta();
+  ensureHider();
 
   function init() {
+    if (initialized) return;
+    initialized = true;
     document.addEventListener("click", (event) => {
       if (event.target.closest && event.target.closest("[data-lang-toggle]")) {
-        setLang(lang === "en" ? "zh" : "en");
+        setLang(nextLanguage(lang));
         return;
       }
       const button = event.target.closest && event.target.closest("[data-lang]");
       if (button) setLang(button.dataset.lang);
+    });
+    document.addEventListener("change", (event) => {
+      const select = event.target.closest && event.target.closest("[data-lang-select]");
+      if (select) setLang(select.value);
     });
     apply();
     reveal();

@@ -1,5 +1,7 @@
 <h1 align="center">Claude2API</h1>
 
+<p align="center">中文 | <a href="README_EN.md">English</a></p>
+
 <p align="center">Claude2API 是一个基于 Go 开发的 Claude.ai API 兼容网关、账号池与网页镜像服务。项目通过统一管理多个 Claude.ai 账号并自动轮询可用账号，将 Claude 模型能力以 OpenAI API 和 Anthropic API 兼容接口的形式提供给第三方客户端、自动化脚本与开发工具。Claude2API 支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 接口，兼容 Claude Code、Codex CLI 以及支持自定义 Base URL 的应用；同时提供流式输出、多轮对话、System Prompt、多模态图片输入、扩展思考（Thinking）、Function Calling / Tool Use、长上下文处理、会话清理、API Key 鉴权、调用日志和可视化后台管理。项目支持 Docker Compose 一键部署，适合个人学习、接口适配、客户端联调和 Claude API 集成测试。</p>
 
 > [!WARNING]
@@ -58,7 +60,7 @@ GitHub 图标使用[官方品牌资源](https://brand.github.com/foundations/log
 - **调用日志**：记录调用时间、接口、模型、使用账号、响应状态、输入输出 Token、总耗时、首字延迟和 TPS。
 - **日志详情**：可选保存完整请求与响应内容，支持查看详情、批量删除及仅保留最近指定数量的日志。
 - **数据概览**：按日期查看估算 Token 趋势、请求成功率、首字时间、调用来源、模型及账号用量，以及近 180 天请求活跃度。
-- **中英文界面**：管理后台支持中文 / English（The admin UI supports English and Chinese），可通过登录页或侧栏底部的 `EN / 中文` 按钮即时切换，选择保存在浏览器 `localStorage`（`claude2api_lang`），默认跟随浏览器语言；翻译由 `web/i18n.js` 在前端完成。
+- **多语言界面**：管理后台支持中文 / English / Español / Русский / עברית（支持希伯来语 RTL 自动布局），可通过登录页或侧栏底部的语言切换器即时切换，选择保存在浏览器 `localStorage`（`claude2api_lang`），默认跟随浏览器语言；翻译由 `web/i18n.js` 及各语言包（`web/i18n-*.js`）在前端完成，未覆盖的新文本自动回退至英文。
 - **运行时配置**：可在后台调整出口代理、重试次数、长上下文阈值、会话清理、账号巡检和详细日志等设置。
 
 ## 账号用量

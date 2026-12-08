@@ -7,10 +7,19 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.6.2/dist/css/tom-select.css" />
     <link rel="stylesheet" href="/static/style.css" />
     <script src="/static/i18n.js"></script>
+    <script src="/static/i18n-es.js"></script>
+    <script src="/static/i18n-ru.js"></script>
+    <script src="/static/i18n-he.js"></script>
   </head>
   <body>
     <section class="view view-login hidden">
-      <button type="button" class="lang-toggle" data-lang-toggle translate="no" aria-label="Switch language">EN</button>
+      <select class="lang-toggle" data-lang-select translate="no" aria-label="Switch language">
+        <option value="zh">中文</option>
+        <option value="en">EN</option>
+        <option value="es">Español</option>
+        <option value="ru">Русский</option>
+        <option value="he">עברית</option>
+      </select>
       <div class="login-shell">
         <div class="box">
           <a class="login-brand" href="/" aria-label="Claude2API 首页">
@@ -60,7 +69,13 @@
           <div class="project-links">
             <a class="github-link nav-link" href="https://github.com/basketikun/claude2api" target="_blank" rel="noopener noreferrer"><img src="/static/github.svg" alt="" width="16" height="16">GitHub</a>
             <button id="app-version" type="button" class="version-link nav-link" aria-haspopup="dialog" aria-controls="version-dialog" title="查看版本更新记录"><span id="app-version-text">读取版本…</span><i id="version-update-dot" class="hidden" aria-hidden="true"></i></button>
-            <button type="button" class="lang-toggle" data-lang-toggle translate="no" aria-label="Switch language">EN</button>
+            <select class="lang-toggle" data-lang-select translate="no" aria-label="Switch language">
+              <option value="zh">中文</option>
+              <option value="en">EN</option>
+              <option value="es">Español</option>
+              <option value="ru">Русский</option>
+              <option value="he">עברית</option>
+            </select>
           </div>
           <span id="version-update-status" class="version-update-status hidden" role="status"></span>
           <button id="btn-logout" class="nav-link nav-logout">退出登录</button>
